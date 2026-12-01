@@ -59,16 +59,22 @@ checks one certificate against one filter file.
 
 `go test ./...` runs the unit tests. The integration tests in the
 [`upki`](./upki) package additionally need a real cache populated by
-[`upki fetch`][upki] and are skipped unless `UPKI_CACHE_DIR` points at
-the `cache-dir` reported by `upki show-config`:
+[`upki fetch`][upki] and are skipped unless `UPKI_CACHE_DIR` is set.
+CI uses a pinned `upki-cli` release. To use the same mirror locally, set
+`fetch-url` in the configuration file reported by `upki show-config-path`.
+
+```toml
+[revocation]
+fetch-url = "https://upki.revoked.ca/revocation/"
+```
+
+Fetch the cache, then run the tests with `UPKI_CACHE_DIR` set to the
+`cache-dir` reported by `upki show-config`.
 
 ```sh
 upki fetch
-UPKI_CACHE_DIR=<cache-dir> go test ./...
+UPKI_CACHE_DIR=/path/to/cache go test ./...
 ```
-
-CI does the same with a pinned `upki-cli` release against the public
-`https://upki.rustls.dev/revocation/` mirror.
 
 ## References
 
