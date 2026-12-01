@@ -121,10 +121,8 @@ jobs:
           if-no-files-found: ignore
 
   integration:
-    # Exercises the env-gated tests in upki/ against a real upki cache:
-    # install a pinned upki-cli release, run `upki fetch` against the public
-    # rustls mirror, and run the Go tests with UPKI_CACHE_DIR pointing at
-    # the populated cache.
+    # A pinned upki-cli fetches from upki.revoked.ca. UPKI_CACHE_DIR points
+    # the integration tests in upki/ at the populated cache.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -157,7 +155,7 @@ jobs:
           cat > upki-config.toml <<EOF
           cache-dir = "$UPKI_CACHE_DIR"
           [revocation]
-          fetch-url = "https://upki.rustls.dev/revocation/"
+          fetch-url = "https://upki.revoked.ca/revocation/"
           EOF
           _upki-cli/upki --config-file upki-config.toml fetch
 
