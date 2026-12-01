@@ -12,8 +12,15 @@ information) is out-of-scope. Only the V4 clubcard filter format, and the
 "upkiidx1" index file format from the [v1.0.0 upki-revocation][upki-revocation]
 specification are supported.
 
-A place to experiment with API design before proposing a path towards
-built-in stdlib support in `crypto/tls`.
+## Go TLS integration
+
+This repository offers a lower level API for `upki` revocation checking. Users
+of the Go standard library TLS package can already benefit from built-in `upki`
+checking in Go 1.28+. See [the upstream proposal][go-proposal] and
+[implementation][go-tls-upki] for more detail.
+
+[go-proposal]: https://github.com/golang/go/issues/82402
+[go-tls-upki]: https://go-review.googlesource.com/c/go/+/863406
 
 ## `upki` package
 
