@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -443,6 +445,24 @@ func TestLookupCorruptEntries(t *testing.T) {
 			t.Fatalf("want errInvalidIndex, got %v", err)
 		}
 	})
+
+	t.Run("entry section end overflows int64", func(t *testing.T) {
+		t.Parallel()
+
+		// The section has one entry, so its end must fit in int64 even
+		// when the reader cannot report a file size.
+		bad := bytes.Clone(enc)
+		offField := headerSize + filenameSize + 32
+		binary.BigEndian.PutUint64(bad[offField:offField+8], math.MaxInt64)
+		for name, r := range map[string]io.ReaderAt{
+			"sized":    bytes.NewReader(bad),
+			"sizeless": readAtOnly{bytes.NewReader(bad)},
+		} {
+			if _, err := NewIndexFromReader(r, nil); !errors.Is(err, errInvalidIndex) {
+				t.Errorf("%s reader: want errInvalidIndex, got %v", name, err)
+			}
+		}
+	})
 }
 
 // testInput returns the canonical (log id, timestamp) probe used by the
@@ -468,6 +488,37 @@ func TestTruncatedTables(t *testing.T) {
 	if !errors.Is(err, errInvalidIndex) {
 		t.Fatalf("want errInvalidIndex, got %v", err)
 	}
+}
+
+func TestLogCountExceedsFile(t *testing.T) {
+	t.Parallel()
+
+	for _, numLogs := range []uint32{
+		math.MaxUint32,
+		math.MaxInt32/logDirEntrySize + 1, // count fits in int32, directory length exceeds it
+	} {
+		header := test.Index{}.Bytes()
+		binary.BigEndian.PutUint32(header[10:14], numLogs)
+		r := &tableReadTracker{ReaderAt: bytes.NewReader(header)}
+		if _, err := NewIndexFromReader(r, nil); !errors.Is(err, errInvalidIndex) {
+			t.Errorf("log count %d: want errInvalidIndex, got %v", numLogs, err)
+		}
+		if strconv.IntSize == 32 && r.readTables {
+			t.Errorf("log count %d: attempted to read tables whose length exceeds MaxInt", numLogs)
+		}
+	}
+}
+
+type tableReadTracker struct {
+	io.ReaderAt
+	readTables bool
+}
+
+func (r *tableReadTracker) ReadAt(p []byte, off int64) (int, error) {
+	if off+int64(len(p)) > headerSize {
+		r.readTables = true
+	}
+	return r.ReaderAt.ReadAt(p, off)
 }
 
 // TestFilenameFillsSlot confirms a filename occupying its full 32-byte
