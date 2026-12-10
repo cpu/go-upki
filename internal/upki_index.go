@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 )
@@ -96,15 +97,20 @@ func NewIndexFromReader(r io.ReaderAt, closer io.Closer) (*Index, error) {
 		return nil, fmt.Errorf("%w: bad magic", errInvalidIndex)
 	}
 	numFilenames := int(binary.BigEndian.Uint16(header[8:10]))
-	numLogs := int(binary.BigEndian.Uint32(header[10:14]))
+	numLogIDs := binary.BigEndian.Uint32(header[10:14])
 
-	// Filename table and log dir are contiguous and their sizes are fully
-	// determined by the header, so fetch both in one read. num_log_ids is
-	// an untrusted u32 claiming up to ~180GB of log dir, so read through
-	// io.ReadAll + an io.NewSectionReader rather than trusting the claimed
-	// size for an up-front allocation.
+	// The filename table and log dir are contiguous and their sizes are fully
+	// determined by the header, so fetch both in one read. Compute tablesLen
+	// before converting numLogIDs to int so a large value cannot wrap on
+	// 32-bit platforms. num_log_ids is an untrusted u32 claiming up to ~180GB
+	// of log dir, so read through io.ReadAll + io.NewSectionReader rather than
+	// trusting the claimed size for an up-front allocation.
 	filenamesLen := numFilenames * filenameSize
-	tablesLen := int64(filenamesLen) + int64(numLogs)*logDirEntrySize
+	tablesLen := int64(filenamesLen) + int64(numLogIDs)*logDirEntrySize
+	if tablesLen > int64(^uint(0)>>1) {
+		return nil, fmt.Errorf("%w: read tables: %w", errInvalidIndex, io.ErrUnexpectedEOF)
+	}
+	numLogs := int(numLogIDs)
 	tables, err := io.ReadAll(io.NewSectionReader(r, headerSize, tablesLen))
 	if err != nil {
 		return nil, fmt.Errorf("%w: read tables: %w", errInvalidIndex, err)
@@ -224,11 +230,13 @@ func validateEntrySections(r io.ReaderAt, logDir []byte, numLogs int, tablesEnd 
 			return fmt.Errorf("%w: entry section offset %d overlaps header/tables (end %d)",
 				errInvalidIndex, entryOffset, tablesEnd)
 		}
-		// entryOffset is a file offset < 2^63 and sectionLen <= 65535*18, so
-		// entryOffset + sectionLen cannot overflow int64.
-		if haveSize && entryOffset+sectionLen > size {
-			return fmt.Errorf("%w: entry section [%d, %d) exceeds file size %d",
-				errInvalidIndex, entryOffset, entryOffset+sectionLen, size)
+		if entryOffset > math.MaxInt64-sectionLen {
+			return fmt.Errorf("%w: entry section at offset %d with length %d overflows int64",
+				errInvalidIndex, entryOffset, sectionLen)
+		}
+		if haveSize && (entryOffset > size || sectionLen > size-entryOffset) {
+			return fmt.Errorf("%w: entry section at offset %d with length %d exceeds file size %d",
+				errInvalidIndex, entryOffset, sectionLen, size)
 		}
 
 		if sectionLen > 0 {
